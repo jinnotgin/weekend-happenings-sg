@@ -105,7 +105,7 @@ When `D1_DATABASE_ID`, `D1_API_TOKEN`, and a Cloudflare account ID are configure
 
 Use D1 for scheduled runs: GitHub-hosted runners are ephemeral, so their local SQLite files do not carry identities into the next run. If opening the registry fails, the pipeline continues without stable IDs or `venues.json`. Once the registry is open, identities must be saved before replacing the public feed; a save failure stops publication. Thumbnail archive keys are updated separately after upload, only for uploaded files.
 
-Registry-backed events include `id` and `first_seen`; locations include `venue_id` and `venue_name`. The companion frontend uses venue IDs for saved venues and follows the redirects published in `venues.json` when duplicate venues are merged.
+Registry-backed events include `id` and `first_seen`; locations include `venue_id` and `venue_name`. The companion frontend saves individual events by event ID. Venue IDs support event matching and location enrichment; the frontend follows the redirects published in `venues.json` when duplicate venues are merged.
 
 Inspect and maintain the configured registry with:
 
