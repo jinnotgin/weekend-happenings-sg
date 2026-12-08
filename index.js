@@ -43,6 +43,7 @@ import {
 	matchEventsToRegistry,
 	reusableDateRange,
 } from "#lib/registry/resolve-events.js";
+import { compilePublicEvents } from "#lib/registry/compile-events.js";
 
 const COMPILED_IMAGE_DIR = getDirectoryPath("compiled");
 const UNIQUE_EVENT_BATCH_SIZE = 30;
@@ -701,12 +702,20 @@ export async function main() {
 		logger.warn("No unique event data available; skipping date range and asset enrichment stages");
 	}
 
+	const {
+		events: compiledEvents,
+		sources: compiledSources,
+		stats: compileStats,
+	} = await compilePublicEvents({
+		scrapedEvents: uniqueEventsData,
+		eventMatches,
+		sources,
+		registry,
+		compiledImageDir: COMPILED_IMAGE_DIR,
+	});
+	logger.info("Stage: Compiled public events", compileStats);
+
 	if (registry) {
-		for (const item of uniqueEventsData) {
-			const record = registry.upsertEvent(item, eventMatches.get(item)?.id ?? null);
-			item.id = record.id;
-			item.first_seen = record.firstSeen;
-		}
 		saveAsText(
 			JSON.stringify(registry.exportPublicVenues()),
 			getFilePath("compiled", `venues`, "json")
@@ -716,7 +725,12 @@ export async function main() {
 	logger.info("Stage: Writing compiled artifacts to disk");
 
 	saveAsText(
-		JSON.stringify(uniqueEventsData),
+		JSON.stringify(compiledSources),
+		getFilePath("compiled", `sources`, "json")
+	);
+
+	saveAsText(
+		JSON.stringify(compiledEvents),
 		getFilePath("compiled", `events`, "json")
 	);
 
@@ -739,6 +753,9 @@ export async function main() {
 
 	logger.summary("Run completed", {
 		uniqueEvents: uniqueEventsData.length,
+		publishedEvents: compiledEvents.length,
+		carriedForwardEvents: compileStats.carriedForward,
+		droppedEndedEvents: compileStats.droppedEnded,
 		scrapeFailures,
 	});
 	return true;

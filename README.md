@@ -11,6 +11,7 @@ End-to-end pipeline for discovering Singapore events, normalising them with LLMs
 - Resolve venues and match events against a persistent registry to assign stable IDs. Exact aliases retain branch and address details; uncertain matches use the registry matching models.
 - Enrich venue locations and generate human-friendly date ranges, reusing stored enrichment where applicable.
 - Resolve event links and thumbnails using Google Custom Search, or download a matched event's existing thumbnail from R2.
+- Compile the cumulative active `events.json` feed (fresh active events plus still-active unseen events carried forward from the registry, excluding ended events), keeping every event's venue references aligned with `venues.json`, merging carried-forward `sources.json` entries, and downloading carried-forward thumbnails from R2.
 - Write the compiled payload to `data/compiled/`, then push both a `latest/` copy and a timestamped archive to the configured Cloudflare R2 bucket (old archives are pruned beyond the most recent 30 runs).
 - Save structured JSON logs under `logs/runs/<runId>/` and stream progress to the console according to the configured log level.
 
@@ -81,9 +82,9 @@ data/
     <search slug>-<id>/
       <image assets>.jpg|png   # per-event candidate pools (kept for review)
   compiled/
-    events.json                # final consolidated payload
+    events.json                # cumulative active consolidated payload
     venues.json                # active venues and merged-ID redirects, when registry is available
-    sources.json               # URLs & titles scraped this run
+    sources.json               # URLs & titles for scraped and carried-forward active events
     generationTime.json        # ISO timestamp
     <image assets>.jpg|png     # thumbnails from search or reused from R2
 .registry/
@@ -101,11 +102,11 @@ Candidate pools are staged separately under `data/image-candidates/` in per-sear
 
 ## Venue and event registry
 
-When `D1_DATABASE_ID`, `D1_API_TOKEN`, and a Cloudflare account ID are configured, the registry uses D1. Otherwise it uses the local SQLite file, outside the cleared `data/` workspace. The schema in [`db/schema.sql`](db/schema.sql) is applied automatically.
+When `D1_DATABASE_ID`, `D1_API_TOKEN`, and a Cloudflare account ID are configured, the registry uses D1. Otherwise it uses the local SQLite file, outside the cleared `data/` workspace. The schema in [`db/schema.sql`](db/schema.sql) is applied automatically, including idempotent column migrations on existing databases.
 
-Use D1 for scheduled runs: GitHub-hosted runners are ephemeral, so their local SQLite files do not carry identities into the next run. If opening the registry fails, the pipeline continues without stable IDs or `venues.json`. Once the registry is open, identities must be saved before replacing the public feed; a save failure stops publication. Thumbnail archive keys are updated separately after upload, only for uploaded files.
+Use D1 for scheduled runs: GitHub-hosted runners are ephemeral, so their local SQLite files do not carry identities into the next run. If opening the registry fails, the pipeline continues without stable IDs or `venues.json` (and without carrying forward previous runs' active events). Once the registry is open, identities must be saved before replacing the public feed; a save failure stops publication. Thumbnail archive keys are updated separately after upload, for every uploaded file (including carried-forward thumbnails so long-running events stay valid past R2's 30-archive retention).
 
-Registry-backed events include `id` and `first_seen`; locations include `venue_id` and `venue_name`. The companion frontend uses venue IDs for saved venues and follows the redirects published in `venues.json` when duplicate venues are merged.
+Registry-backed events in `events.json` include `id`, `first_seen`, and `last_seen`. Events whose end date (or upcoming start date for open-ended events) is on or after the run date remain active and are carried forward automatically even if temporarily absent from a scrape, while ended events are excluded. Undated/relative events only appear in the run they were scraped. Every event's `locations` entries are hydrated live from the registry so merged venue redirects (`merged_into`) and updated venue details always align with `venues.json`; carried-forward events also retain their `opening_hours`, merge their `sources` into `sources.json`, and download their stored thumbnails from R2. The companion frontend uses venue IDs for saved venues and follows the redirects published in `venues.json` when duplicate venues are merged.
 
 Inspect and maintain the configured registry with:
 
