@@ -10,7 +10,7 @@
 //   node scripts/registry.js alias <id> <raw name>  teach the registry another spelling
 import "dotenv/config";
 import { createExecutorFromEnv } from "../lib/registry/executors.js";
-import { Registry } from "../lib/registry/store.js";
+import { Registry, isEventActiveForPublication } from "../lib/registry/store.js";
 
 const [command, ...args] = process.argv.slice(2);
 
@@ -28,12 +28,16 @@ async function main() {
 	switch (command) {
 		case "stats": {
 			const active = registry.activeVenues();
+			const activeEvents = [...registry.events.values()].filter((event) =>
+				isEventActiveForPublication(event, registry.today, { seenThisRun: false })
+			).length;
 			console.log({
 				venues: active.length,
 				mergedVenues: registry.venues.size - active.length,
 				unlocatedVenues: active.filter((venue) => venue.lat === null).length,
 				aliases: registry.aliases.size,
 				recentEvents: registry.events.size,
+				activeEvents,
 			});
 			break;
 		}

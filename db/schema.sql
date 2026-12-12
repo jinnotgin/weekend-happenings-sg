@@ -38,11 +38,14 @@ CREATE TABLE IF NOT EXISTS events (
 	title_key TEXT NOT NULL,
 	description TEXT,
 	datetime TEXT,
+	opening_hours TEXT,
 	date_start TEXT,
 	date_end TEXT,
 	daterange_json TEXT,
 	category_json TEXT,
 	venue_ids_json TEXT,
+	locations_json TEXT,
+	sources_json TEXT,
 	link TEXT,
 	thumbnail TEXT,
 	thumbnail_key TEXT,
@@ -52,6 +55,7 @@ CREATE TABLE IF NOT EXISTS events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_last_seen ON events(last_seen);
+CREATE INDEX IF NOT EXISTS idx_events_date_end ON events(date_end);
 
 CREATE TABLE IF NOT EXISTS meta (
 	key TEXT PRIMARY KEY,
