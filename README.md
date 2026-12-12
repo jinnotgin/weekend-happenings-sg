@@ -155,3 +155,22 @@ The crawler itself is implemented in `lib/crawler.js` using `puppeteer-extra` wi
 - **Search failures**: Set `PERFORM_WEB_SEARCH=false` to run with only fixed URLs, or update `GOOGLE_WEB_SEARCH_*` credentials.
 - **Upload issues**: Check Cloudflare credentials and confirm the bucket exists. Failed uploads leave data in `data/compiled/` for manual inspection.
 - **Puppeteer timeouts**: The crawler catches transient errors and retries with back-off; persistent issues will be logged with the offending URL for manual debugging.
+
+## One-time enrichment of published records
+
+Use Node 24 with the normal API, D1 and R2 credentials. The following commands share one run name and keep snapshots, checkpoints, proposals and media under the ignored `.registry/backfills/<run-name>/` directory. Use a new name for a new snapshot. Keep this directory through verification and any rollback.
+
+```sh
+node scripts/backfill-enrichment.js stage example-run --sample
+node scripts/backfill-enrichment.js stage example-run
+node scripts/backfill-enrichment.js review example-run
+node scripts/backfill-enrichment.js apply example-run
+node scripts/backfill-enrichment.js verify example-run
+```
+
+- Stage reads the live R2 feed and D1 records. It skips past end dates and preserves undated records already in the feed. Resume interrupted work with the same stage command. Add `--bulk` for six workers and paid OpenRouter vision first.
+- Review writes `review.json` and `plan.json` locally. Inspect proposed links, images, sources, ticket destinations and account ownership before applying. Set per-ID controls in `overrides.json`, for example `{"e_example":{"link":false,"tickets":false,"images":false,"socials":false}}`. Rerun review after edits. Setting link to true accepts a checked candidate. You can also exclude specific social URLs with an `exclude` array or gallery image IDs with `drop`.
+- Apply on the same Singapore calendar day. It uses the reviewed plan, checks for concurrent changes, uploads and checks media first and updates only media fields in D1. R2 receives the new event manifest last with an ETag precondition. The original scrape timestamp, sources and venue metadata are preserved. Keep scheduled publishing separate from the backfill.
+- D1 and R2 do not share a transaction. Resume a partial apply with the same command or restore the snapshot with `node scripts/backfill-enrichment.js rollback example-run` before a newer feed is deployed. Rollback retains the additive column and uploaded assets.
+
+Scheduled runs rotate through up to eight carried listings for maintenance without marking them newly seen. Run summaries include OpenRouter call counts and reported cost by model. Search, storage and Gemini usage are separate.

@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { openRouterUsage } from "./lib/llm-openrouter.js";
+import { refreshCarried } from "./lib/enrichment/maintenance.js";
 import { createEnricher } from "./lib/enrichment/index.js";
 
 import logger, { withLogContext } from "#lib/logger.js";
@@ -593,6 +595,13 @@ export async function main() {
 		compiledImageDir: COMPILED_IMAGE_DIR,
 	});
 	logger.info("Stage: Compiled public events", compileStats);
+	if (registry && compileStats.carriedForward > 0) {
+		await refreshCarried({
+			events: compiledEvents.slice(-compileStats.carriedForward),
+			registry,
+			dir: COMPILED_IMAGE_DIR,
+		});
+	}
 
 	if (registry) {
 		saveAsText(
@@ -631,6 +640,7 @@ export async function main() {
 	}
 
 	logger.summary("Run completed", {
+		openRouter: openRouterUsage(),
 		uniqueEvents: uniqueEventsData.length,
 		publishedEvents: compiledEvents.length,
 		carriedForwardEvents: compileStats.carriedForward,
