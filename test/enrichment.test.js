@@ -282,3 +282,56 @@ test("deleted pages and structured events from a previous year cannot win", asyn
 		assert.equal(item.link, null);
 	}
 });
+
+test("an unfamiliar venue's URL-encoded event page beats coverage even when a speech repeats every word", async () => {
+	const item = {
+		...event,
+		title: "Harbour Lantern Festival",
+		locations: [{ name: "Harbour Arts Centre, Hall 4" }],
+	};
+	const prior = "https://www.harbourartscentre.example/events/Harbour%20Lantern%20Festival";
+	const speech = "https://department.example/briefing/harbour-lantern-festival";
+	const news = "https://news.example/features/harbour-lantern-festival";
+	const search = async () => ({
+		items: [
+			{ link: speech, title: "Speech by minister at Harbour Lantern Festival" },
+			{ link: news, title: item.title },
+		],
+	});
+	const load = async (address) =>
+		page(
+			(address === news ? '<meta property="og:type" content="article">' : "") +
+				"<title>Harbour Lantern Festival</title>",
+			address,
+		);
+	const enrich = createEnricher({ search, load, gallery: async () => [] });
+	await enrich(item, { ...item, link: prior, enrichment: { links: { kind: "details" } } }, []);
+	assert.equal(item.link, prior);
+	assert.equal(item.links.kind, "official");
+	assert.equal(rank(item, [{ url: speech, title: "Remarks at Harbour Lantern Festival" }]).length, 0);
+});
+test("replacement needs stronger evidence, not just title overlap", async () => {
+	const { mayReplace } = await import("../lib/enrichment/evidence.js");
+	const item = { title: "Wildlife Week", datetime: "May 2026" };
+	const existing = { url: "https://museum.example/events/wildlife-week", kind: "details" };
+	const candidate = { url: "https://organiser.example/events/wildlife-week", kind: "official" };
+	assert.equal(mayReplace(item, existing, { ...candidate, article: true }), false);
+	assert.equal(mayReplace(item, existing, { ...candidate, unavailable: true }), false);
+	assert.equal(mayReplace(item, existing, { ...candidate, structured: true }), true);
+	assert.equal(mayReplace(item, existing, { ...candidate, title: "Wildlife Week 2025" }), false);
+	assert.equal(mayReplace(item, { ...existing, invalid: true }, { ...candidate, kind: "tickets" }), true);
+	assert.equal(
+		mayReplace(item, { ...existing, title: "Wildlife Week 2025" }, { ...candidate, kind: "details" }),
+		true,
+	);
+});
+
+test("a more specific same-site event or a branded microsite can improve a generic official destination", async () => {
+	const { mayReplace } = await import("../lib/enrichment/evidence.js");
+	const e = { title: "Harbour Lantern Festival", datetime: "2026" };
+	const list = { kind: "official", url: "https://example.org/seasonal/" };
+	const detail = { kind: "official", url: "https://example.org/seasonal/harbour-lantern-festival" };
+	assert(mayReplace(e, list, detail));
+	assert(mayReplace(e, detail, { kind: "official", url: "https://harbourlanternfestival.sg/" }));
+	assert(!mayReplace(e, detail, list));
+});
