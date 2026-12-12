@@ -10,7 +10,7 @@ End-to-end pipeline for discovering Singapore events, normalising them with LLMs
 - Extract structured event JSON, deduplicate titles, and consolidate unique events using per-task Gemini/OpenRouter model preferences and prompt templates in `lib/prompts/`. The OpenAI provider is also supported.
 - Resolve venues and match events against a persistent registry to assign stable IDs. Exact aliases retain branch and address details; uncertain matches use the registry matching models.
 - Enrich venue locations and generate human-friendly date ranges, reusing stored enrichment where applicable.
-- Resolve event links and thumbnails using Google Custom Search, or download a matched event's existing thumbnail from R2.
+- Rank source and search links, inspect event pages for tickets and social accounts, and generate responsive covers and galleries.
 - Compile the cumulative active `events.json` feed (fresh active events plus still-active unseen events carried forward from the registry, excluding ended events), keeping every event's venue references aligned with `venues.json`, merging carried-forward `sources.json` entries, and downloading carried-forward thumbnails from R2.
 - Write the compiled payload to `data/compiled/`, then push both a `latest/` copy and a timestamped archive to the configured Cloudflare R2 bucket (old archives are pruned beyond the most recent 30 runs).
 - Save structured JSON logs under `logs/runs/<runId>/` and stream progress to the console according to the configured log level.
@@ -78,15 +78,12 @@ data/
     json_<n>.txt               # LLM parsed JSON per source
     unique_events.json
     unique_events_data.json
-  image-candidates/
-    <search slug>-<id>/
-      <image assets>.jpg|png   # per-event candidate pools (kept for review)
   compiled/
     events.json                # cumulative active consolidated payload
     venues.json                # active venues and merged-ID redirects, when registry is available
     sources.json               # URLs & titles for scraped and carried-forward active events
     generationTime.json        # ISO timestamp
-    <image assets>.jpg|png     # thumbnails from search or reused from R2
+    <hash>-<width>.webp        # covers and gallery images, plus legacy thumbnails
 .registry/
   registry.sqlite              # local fallback registry; retained across runs
 logs/
@@ -98,7 +95,13 @@ logs/
 ```
 
 The `compiled/` folder is uploaded to Cloudflare R2 and mirrored to both `latest/` and an `archive-YYYYMMDD-HHMMSS/` folder. Older archives beyond the most recent 30 runs are automatically deleted.
-Candidate pools are staged separately under `data/image-candidates/` in per-search subfolders so you can review the raw downloads without uploading them.
+## Event enrichment
+
+The feed retains `link` and `thumbnail`. Optional `links` contains the primary `kind`, official, ticket, venue and editorial destinations. `socials` distinguishes event posts, profiles and organiser accounts. Each of up to five ordered `images` has a local `large` filename, dimensions, type, alt text and source page. The first normally includes 480 and 960 pixel `small` and `cover` files. Raw candidates stay in memory. Only publish images you have permission to use. Source links document origin and do not establish permission.
+
+The static domain hints in `lib/enrichment/links.js` are curated. Unrecognised sites can still supply event details. Cached official links expire after 14 days, other destinations after three days, and images after 30 days. The registry tracks each archive key separately. Changed dates trigger a new lookup. Existing records are enriched as they reappear in scrapes.
+
+Review without publishing or modifying the registry using `node scripts/check-enrichment.js "Event title" "another-event-id"`. It reads the public feed, uses configured search and model quotas, and writes a temporary directory with images and `review.json`. Add `--links-only` to skip image processing and model calls. With that flag and no titles, it samples up to 50 listings. The review script inspects up to two articles per listing using static HTML. The scheduled crawler also captures browser-rendered references.
 
 ## Venue and event registry
 
@@ -152,3 +155,22 @@ The crawler itself is implemented in `lib/crawler.js` using `puppeteer-extra` wi
 - **Search failures**: Set `PERFORM_WEB_SEARCH=false` to run with only fixed URLs, or update `GOOGLE_WEB_SEARCH_*` credentials.
 - **Upload issues**: Check Cloudflare credentials and confirm the bucket exists. Failed uploads leave data in `data/compiled/` for manual inspection.
 - **Puppeteer timeouts**: The crawler catches transient errors and retries with back-off; persistent issues will be logged with the offending URL for manual debugging.
+
+## One-time enrichment of published records
+
+Use Node 24 with the normal API, D1 and R2 credentials. The following commands share one run name and keep snapshots, checkpoints, proposals and media under the ignored `.registry/backfills/<run-name>/` directory. Use a new name for a new snapshot. Keep this directory through verification and any rollback.
+
+```sh
+node scripts/backfill-enrichment.js stage example-run --sample
+node scripts/backfill-enrichment.js stage example-run
+node scripts/backfill-enrichment.js review example-run
+node scripts/backfill-enrichment.js apply example-run
+node scripts/backfill-enrichment.js verify example-run
+```
+
+- Stage reads the live R2 feed and D1 records. It skips past end dates and preserves undated records already in the feed. Resume interrupted work with the same stage command. Add `--bulk` for six workers and paid OpenRouter vision first.
+- Review writes `review.json` and `plan.json` locally. Inspect proposed links, images, sources, ticket destinations and account ownership before applying. Set per-ID controls in `overrides.json`, for example `{"e_example":{"link":false,"tickets":false,"images":false,"socials":false}}`. Rerun review after edits. Setting link to true accepts a checked candidate. You can also exclude specific social URLs with an `exclude` array or gallery image IDs with `drop`.
+- Apply on the same Singapore calendar day. It uses the reviewed plan, checks for concurrent changes, uploads and checks media first and updates only media fields in D1. R2 receives the new event manifest last with an ETag precondition. The original scrape timestamp, sources and venue metadata are preserved. Keep scheduled publishing separate from the backfill.
+- D1 and R2 do not share a transaction. Resume a partial apply with the same command or restore the snapshot with `node scripts/backfill-enrichment.js rollback example-run` before a newer feed is deployed. Rollback retains the additive column and uploaded assets.
+
+Scheduled runs rotate through up to eight carried listings for maintenance without marking them newly seen. Run summaries include OpenRouter call counts and reported cost by model. Search, storage and Gemini usage are separate.
