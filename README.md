@@ -10,7 +10,7 @@ End-to-end pipeline for discovering Singapore events, normalising them with LLMs
 - Extract structured event JSON, deduplicate titles, and consolidate unique events using per-task Gemini/OpenRouter model preferences and prompt templates in `lib/prompts/`. The OpenAI provider is also supported.
 - Resolve venues and match events against a persistent registry to assign stable IDs. Exact aliases retain branch and address details; uncertain matches use the registry matching models.
 - Enrich venue locations and generate human-friendly date ranges, reusing stored enrichment where applicable.
-- Resolve event links and thumbnails using Google Custom Search, or download a matched event's existing thumbnail from R2.
+- Rank source and search links, inspect event pages for tickets and social accounts, and generate responsive covers and galleries.
 - Compile the cumulative active `events.json` feed (fresh active events plus still-active unseen events carried forward from the registry, excluding ended events), keeping every event's venue references aligned with `venues.json`, merging carried-forward `sources.json` entries, and downloading carried-forward thumbnails from R2.
 - Write the compiled payload to `data/compiled/`, then push both a `latest/` copy and a timestamped archive to the configured Cloudflare R2 bucket (old archives are pruned beyond the most recent 30 runs).
 - Save structured JSON logs under `logs/runs/<runId>/` and stream progress to the console according to the configured log level.
@@ -78,15 +78,12 @@ data/
     json_<n>.txt               # LLM parsed JSON per source
     unique_events.json
     unique_events_data.json
-  image-candidates/
-    <search slug>-<id>/
-      <image assets>.jpg|png   # per-event candidate pools (kept for review)
   compiled/
     events.json                # cumulative active consolidated payload
     venues.json                # active venues and merged-ID redirects, when registry is available
     sources.json               # URLs & titles for scraped and carried-forward active events
     generationTime.json        # ISO timestamp
-    <image assets>.jpg|png     # thumbnails from search or reused from R2
+    <hash>-<width>.webp        # covers and gallery images, plus legacy thumbnails
 .registry/
   registry.sqlite              # local fallback registry; retained across runs
 logs/
@@ -98,7 +95,13 @@ logs/
 ```
 
 The `compiled/` folder is uploaded to Cloudflare R2 and mirrored to both `latest/` and an `archive-YYYYMMDD-HHMMSS/` folder. Older archives beyond the most recent 30 runs are automatically deleted.
-Candidate pools are staged separately under `data/image-candidates/` in per-search subfolders so you can review the raw downloads without uploading them.
+## Event enrichment
+
+The feed retains `link` and `thumbnail`. Optional `links` contains the primary `kind`, official, ticket, venue and editorial destinations. `socials` distinguishes event posts, profiles and organiser accounts. Each of up to five ordered `images` has a local `large` filename, dimensions, type, alt text and source page. The first normally includes 480 and 960 pixel `small` and `cover` files. Raw candidates stay in memory. Only publish images you have permission to use. Source links document origin and do not establish permission.
+
+The static domain hints in `lib/enrichment/links.js` are curated. Unrecognised sites can still supply event details. Cached official links expire after 14 days, other destinations after three days, and images after 30 days. The registry tracks each archive key separately. Changed dates trigger a new lookup. Existing records are enriched as they reappear in scrapes.
+
+Review without publishing or modifying the registry using `node scripts/check-enrichment.js "Event title" "another-event-id"`. It reads the public feed, uses configured search and model quotas, and writes a temporary directory with images and `review.json`. Add `--links-only` to skip image processing and model calls. With that flag and no titles, it samples up to 50 listings. The review script inspects up to two articles per listing using static HTML. The scheduled crawler also captures browser-rendered references.
 
 ## Venue and event registry
 

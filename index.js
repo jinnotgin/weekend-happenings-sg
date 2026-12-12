@@ -1,6 +1,5 @@
 import "dotenv/config";
-import fs from "node:fs/promises";
-import path from "node:path";
+import { createEnricher } from "./lib/enrichment/index.js";
 
 import logger, { withLogContext } from "#lib/logger.js";
 import {
@@ -27,12 +26,7 @@ import {
 	CONSOLIDATED_EVENTS_RESPONSE_SCHEMA,
 	DATE_RANGES_RESPONSE_SCHEMA,
 } from "#lib/schemas/index.js";
-// import { getWebLinkAndSaveImage } from "#lib/bing-search.js";
-import {
-	getSearchResultsUrls,
-	getWebLinkAndSaveImage,
-} from "#lib/google-search.js";
-import { selectBestEventImage } from "#lib/image-selection.js";
+import { getSearchResultsUrls } from "#lib/google-search.js";
 import { locateVenuesForEvents, locateRegistryVenues } from "#lib/locate-venues.js";
 import { downloadObject } from "#lib/upload-r2.js";
 import { publishCompiledArtifacts } from "#lib/publish-artifacts.js";
@@ -62,27 +56,6 @@ async function mapWithConcurrency(items, limit, worker) {
 		}
 	});
 	await Promise.all(runners);
-}
-
-async function persistCandidateThumbnail(savedImage) {
-	if (!savedImage?.filename) {
-		throw new Error("Candidate image is missing filename");
-	}
-
-	const sourcePath = savedImage.absolutePath;
-
-	if (!sourcePath) {
-		throw new Error("Unable to resolve source path for candidate image");
-	}
-
-	await fs.mkdir(COMPILED_IMAGE_DIR, { recursive: true });
-	const targetPath = path.join(COMPILED_IMAGE_DIR, savedImage.filename);
-
-	if (sourcePath !== targetPath) {
-		await fs.copyFile(sourcePath, targetPath);
-	}
-
-	return savedImage.filename;
 }
 
 function chunkArray(array, size) {
@@ -208,6 +181,7 @@ export async function main() {
 
 	logger.info("Stage: Scraping sources started");
 	const sources = [];
+	const sourcePages = [];
 	let scrapeFailures = 0;
 	for (let index = 0; index < urlsToScrape.length; index++) {
 		const url = urlsToScrape[index];
@@ -220,7 +194,7 @@ export async function main() {
 					outerRetries: RETRY_COUNT,
 				}
 			);
-			const { title = null, data = null } = await retryAsyncFunction(
+			const { title = null, data = null, refs = [] } = await retryAsyncFunction(
 				scrapeUrlForTextTags,
 				RETRY_COUNT,
 				url
@@ -231,7 +205,9 @@ export async function main() {
 				);
 			}
 
+			const sourceIndex = sources.length;
 			sources.push({ title, url });
+			sourcePages.push({ title, url, refs });
 			saveAsText(data, getFilePath("tmp", `raw_${index}`, "txt"));
 
 			logger.info(`Extracting events data as JSON for ${url}`);
@@ -270,7 +246,7 @@ export async function main() {
 				: [];
 
 			eventsData[url] = parsedEvents;
-			eventsData_combinedJsonString += `Source: ${index}\n${minifiedEventsJsonStr}\n===\n`;
+			eventsData_combinedJsonString += `Source: ${sourceIndex}\n${minifiedEventsJsonStr}\n===\n`;
 		} catch (error) {
 			scrapeFailures += 1;
 			logger.error(`[${index + 1}/${urlsToScrape.length}] Skipping source ${url}: ${error?.message}`, {
@@ -575,114 +551,17 @@ export async function main() {
 		}
 
 		async function runThumbnailsStage() {
-		logger.info("Stage: Resolving event links and thumbnails");
-		let reusedThumbnails = 0;
-		for (let item of uniqueEventsData) {
-			const { title = "", location = "", datetime = "" } = item;
-			await withLogContext({ stage: "THUMBNAILS", eventTitle: title }, async () => {
-			// Known event: copy last run's thumbnail from R2 instead of searching again.
-			const stored = eventMatches.get(item);
-			if (stored?.thumbnail && stored?.thumbnailKey) {
-				const reused = await downloadObject(
-					stored.thumbnailKey,
-					path.join(COMPILED_IMAGE_DIR, stored.thumbnail)
-				);
-				if (reused) {
-					item.link = stored.link ?? null;
-					item.thumbnail = stored.thumbnail;
-					reusedThumbnails += 1;
-					return;
-				}
-			}
-			try {
-				// Unquoted so Google matches the title loosely; an exact-phrase match on a long
-				// LLM-written title often returns few or no results.
-				const searchQuery = `${title} singapore`;
-				logger.info(`Getting link and thumbnails for ${title}`);
-
-				const { firstWebUrl, savedImages = [] } = await retryAsyncFunction(
-					getWebLinkAndSaveImage,
-					RETRY_COUNT,
-					searchQuery
-				);
-
-				logger.info(`Retrieved link and ${savedImages.length} image candidates for ${title}`, {
-					firstWebUrl,
-				});
-
-				let selectionMetadata = null;
-				let selectedImageIndex =
-					Array.isArray(savedImages) && savedImages.length > 0 ? 1 : null;
-
-				if (Array.isArray(savedImages) && savedImages.length > 0) {
-					selectionMetadata = await selectBestEventImage({
-						eventTitle: title,
-						eventDescription: item?.description ?? "",
-						savedImages,
-					});
-
-					if (
-						selectionMetadata?.bestImageIndex &&
-						savedImages[selectionMetadata.bestImageIndex - 1]
-					) {
-						selectedImageIndex = selectionMetadata.bestImageIndex;
-					} else if (selectionMetadata?.bestImageIndex) {
-						logger.warn("Image selection returned out-of-range index; using fallback", {
-							requestedIndex: selectionMetadata.bestImageIndex,
-							candidateCount: savedImages.length,
-							eventTitle: title,
-						});
-						selectedImageIndex =
-							Array.isArray(savedImages) && savedImages.length > 0 ? 1 : null;
-					}
-				}
-
-				const selectedImage =
-					typeof selectedImageIndex === "number"
-						? savedImages[selectedImageIndex - 1] ?? null
-						: null;
-
-				let selectedThumbnail = null;
-				if (selectedImage) {
+			const enrich = createEnricher({dir: COMPILED_IMAGE_DIR, download: downloadObject});
+			for (const item of uniqueEventsData) {
+				await withLogContext({stage:"THUMBNAILS", eventTitle:item.title}, async () => {
 					try {
-						selectedThumbnail = await persistCandidateThumbnail(selectedImage);
+						await enrich(item, eventMatches.get(item), sourcePages);
 					} catch (error) {
-						logger.error(`Unable to persist thumbnail for "${title}": ${error?.message}`, {
-							selectedImage: selectedImage?.absolutePath,
-							error,
-						});
+						logger.warn("Event enrichment failed", {errorMessage:error.message});
+						item.link = eventMatches.get(item)?.link ?? null;
 					}
-				}
-
-				item.link = firstWebUrl;
-				item.thumbnail = selectedThumbnail;
-
-				if (selectionMetadata) {
-					logger.info(`Thumbnail selected for ${title}`, {
-						selectedThumbnail,
-						bestImageIndex: selectionMetadata.bestImageIndex,
-						justification: selectionMetadata.justification,
-						provider: selectionMetadata.provider,
-						model: selectionMetadata.model,
-					});
-					if (!selectedThumbnail) {
-						logger.warn(`Unable to retain selected thumbnail for ${title}`);
-					}
-				} else {
-					if (selectedThumbnail) {
-						logger.warn(`Falling back to first available thumbnail for ${title}`);
-					} else {
-						logger.warn(`No thumbnail available for ${title}`);
-					}
-				}
-			} catch (error) {
-				logger.error(`No link or thumbnail for "${title}": ${error?.message}`, {
-					error,
 				});
 			}
-			});
-		}
-		logger.info("Stage: Event link and thumbnail resolution completed", { reusedThumbnails });
 		}
 
 		const stageNames = ["LOCATE_VENUES", "DATE_RANGES", "THUMBNAILS"];
