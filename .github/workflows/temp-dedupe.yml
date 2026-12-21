@@ -1,0 +1,73 @@
+# TEMPORARY: run the registry duplicate sweep against D1 on demand. Delete once done.
+# Dry run by default: lists the merges it would make and saves nothing (the first run
+# does add the new distinct_from_json column). Choose apply=true to save the merges.
+name: Temp - dedupe registry events
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Save the merges (false = dry run, report only)"
+        type: choice
+        options: ["false", "true"]
+        default: "false"
+
+permissions:
+  contents: read
+
+# Shares the pipeline's group so it never overlaps a scheduled run.
+concurrency:
+  group: update-events
+  cancel-in-progress: false
+
+jobs:
+  dedupe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      TZ: Asia/Singapore
+      NODE_ENV: production
+      LOG_CONSOLE_LEVEL: info
+      # Skip the browser download: the sweep never scrapes.
+      PUPPETEER_SKIP_DOWNLOAD: "true"
+      GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+      D1_API_TOKEN: ${{ secrets.D1_API_TOKEN }}
+      D1_ACCOUNT_ID: ${{ secrets.D1_ACCOUNT_ID }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Refuse to run without D1
+        run: |
+          if [ -z "$D1_DATABASE_ID" ] || [ -z "$D1_API_TOKEN" ] || [ -z "$D1_ACCOUNT_ID$R2_ACCOUNT_ID" ]; then
+            echo "D1 secrets are missing; the sweep would only see an empty local database." >&2
+            exit 1
+          fi
+
+      - name: Live events before
+        run: node scripts/registry.js events
+
+      - name: Duplicate sweep
+        run: node scripts/registry.js dedupe ${{ inputs.apply == 'true' && '--apply' || '' }}
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dedupe-${{ github.run_id }}
+          path: logs/
+          retention-days: 7
+          if-no-files-found: ignore
