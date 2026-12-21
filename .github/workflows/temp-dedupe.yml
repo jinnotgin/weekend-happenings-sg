@@ -34,6 +34,13 @@ jobs:
       GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      # config/secrets.js requires these when the model client loads, even though the
+      # sweep never searches or uploads. Without them every model call fails.
+      GOOGLE_WEB_SEARCH_API_KEY: ${{ secrets.GOOGLE_WEB_SEARCH_API_KEY }}
+      GOOGLE_WEB_SEARCH_ENGINE_ID: ${{ secrets.GOOGLE_WEB_SEARCH_ENGINE_ID }}
+      R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
       D1_API_TOKEN: ${{ secrets.D1_API_TOKEN }}
       D1_ACCOUNT_ID: ${{ secrets.D1_ACCOUNT_ID }}
