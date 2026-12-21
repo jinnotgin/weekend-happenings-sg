@@ -8,9 +8,14 @@
 //   node scripts/registry.js merge <fromId> <intoId> retire a duplicate; stars on it redirect
 //   node scripts/registry.js rename <id> <new name> change a venue's display name
 //   node scripts/registry.js alias <id> <raw name>  teach the registry another spelling
+//   node scripts/registry.js events [search]        list live events (optionally filtered)
+//   node scripts/registry.js merge-event <fromId> <intoId>  retire a duplicate event
+//   node scripts/registry.js unmerge-event <id>      undo a wrong merge; the pair is never merged again
+//   node scripts/registry.js dedupe [--apply]       find duplicate events; --apply merges them
 import "dotenv/config";
 import { createExecutorFromEnv } from "../lib/registry/executors.js";
 import { Registry, isEventActiveForPublication } from "../lib/registry/store.js";
+import { consolidateRegistryDuplicates } from "../lib/registry/resolve-events.js";
 
 const [command, ...args] = process.argv.slice(2);
 
@@ -86,8 +91,47 @@ async function main() {
 			console.log(`Added alias to ${id}`);
 			break;
 		}
+		case "events": {
+			const query = (args.join(" ") || "").toLowerCase();
+			[...registry.events.values()]
+				.filter((event) => !event.mergedInto && isEventActiveForPublication(event, registry.today))
+				.filter((event) => !query || event.title.toLowerCase().includes(query) || event.id.includes(query))
+				.sort((a, b) => a.title.localeCompare(b.title))
+				.forEach((event) =>
+					console.log(
+						`${event.id.padEnd(14)} ${event.title}  [${event.dateStart ?? "?"} – ${event.dateEnd ?? "?"}]  last seen ${event.lastSeen}${event.thumbnail ? "" : "  (no image)"}`,
+					),
+				);
+			break;
+		}
+		case "merge-event": {
+			const [fromId, intoId] = args;
+			const into = registry.mergeEvent(fromId, intoId);
+			await registry.commit();
+			console.log(`Merged event ${fromId} into ${into.id} (${into.title})`);
+			break;
+		}
+		case "unmerge-event": {
+			const [id] = args;
+			const survivor = registry.unmergeEvent(id);
+			await registry.commit();
+			console.log(`Restored event ${id}; it will not be merged with ${survivor?.id ?? "its survivor"} again`);
+			break;
+		}
+		case "dedupe": {
+			// Without --apply this only reports: the sweep runs, nothing is committed.
+			const apply = args.includes("--apply");
+			const merged = await consolidateRegistryDuplicates(registry);
+			for (const event of registry.events.values()) {
+				if (event.mergedInto && registry.dirtyEvents.has(event.id))
+					console.log(`${event.id} "${event.title}" -> ${event.mergedInto} "${registry.events.get(event.mergedInto)?.title}"`);
+			}
+			if (apply && merged > 0) await registry.commit();
+			console.log(`${merged} duplicate event(s) ${apply ? "merged" : "found; run with --apply to merge"}`);
+			break;
+		}
 		default:
-			console.log("Commands: stats | venues [search] | venue <id> | merge <from> <into> | rename <id> <name> | alias <id> <name>");
+			console.log("Commands: stats | venues [search] | venue <id> | merge <from> <into> | rename <id> <name> | alias <id> <name> | events [search] | merge-event <from> <into> | unmerge-event <id> | dedupe [--apply]");
 	}
 }
 

@@ -52,7 +52,10 @@ CREATE TABLE IF NOT EXISTS events (
 	thumbnail_key TEXT,
 	first_seen TEXT NOT NULL,
 	last_seen TEXT NOT NULL,
-	seen_count INTEGER NOT NULL DEFAULT 1
+	seen_count INTEGER NOT NULL DEFAULT 1,
+	merged_into TEXT,
+	-- JSON list of event IDs judged to be different events, never merged with this one.
+	distinct_from_json TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_last_seen ON events(last_seen);

@@ -36,7 +36,9 @@ import { createExecutorFromEnv } from "#lib/registry/executors.js";
 import { Registry } from "#lib/registry/store.js";
 import { resolveVenuesForEvents } from "#lib/registry/resolve-venues.js";
 import {
+	consolidateRegistryDuplicates,
 	matchEventsToRegistry,
+	mergeSameTitleEvents,
 	reusableDateRange,
 } from "#lib/registry/resolve-events.js";
 import { compilePublicEvents } from "#lib/registry/compile-events.js";
@@ -127,6 +129,15 @@ export async function main() {
 	logger.info("Stage: Data directory cleared");
 
 	let registry = await openRegistry();
+	if (registry) {
+		// Retire identities that earlier runs saved twice, before matching uses them.
+		try {
+			logger.info("Stage: Merging duplicate registry events");
+			await consolidateRegistryDuplicates(registry);
+		} catch (error) {
+			logger.warn("Registry duplicate sweep failed; continuing", { errorMessage: error?.message });
+		}
+	}
 	// Consolidated event object -> registry record of the same event from an earlier run.
 	let eventMatches = new Map();
 
@@ -435,6 +446,7 @@ export async function main() {
 		try {
 			logger.info("Stage: Resolving venues against registry");
 			await resolveVenuesForEvents(uniqueEventsData, registry);
+			uniqueEventsData = mergeSameTitleEvents(uniqueEventsData, registry);
 			logger.info("Stage: Matching events against registry");
 			eventMatches = await matchEventsToRegistry(uniqueEventsData, registry);
 		} catch (error) {
@@ -607,6 +619,11 @@ export async function main() {
 		saveAsText(
 			JSON.stringify(registry.exportPublicVenues()),
 			getFilePath("compiled", `venues`, "json")
+		);
+		// Old IDs of merged duplicate events and the listing each now belongs to.
+		saveAsText(
+			JSON.stringify(registry.exportEventRedirects()),
+			getFilePath("compiled", `event-redirects`, "json")
 		);
 	}
 

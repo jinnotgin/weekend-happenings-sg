@@ -81,6 +81,7 @@ data/
   compiled/
     events.json                # cumulative active consolidated payload
     venues.json                # active venues and merged-ID redirects, when registry is available
+    event-redirects.json       # merged duplicate event IDs -> surviving event ID, when registry is available
     sources.json               # URLs & titles for scraped and carried-forward active events
     generationTime.json        # ISO timestamp
     <hash>-<width>.webp        # covers and gallery images, plus legacy thumbnails
@@ -109,7 +110,7 @@ When `D1_DATABASE_ID`, `D1_API_TOKEN`, and a Cloudflare account ID are configure
 
 Use D1 for scheduled runs: GitHub-hosted runners are ephemeral, so their local SQLite files do not carry identities into the next run. If opening the registry fails, the pipeline continues without stable IDs or `venues.json` (and without carrying forward previous runs' active events). Once the registry is open, identities must be saved before replacing the public feed; a save failure stops publication. Thumbnail archive keys are updated separately after upload, for every uploaded file (including carried-forward thumbnails so long-running events stay valid past R2's 30-archive retention).
 
-Registry-backed events in `events.json` include `id`, `first_seen`, and `last_seen`. Events whose end date (or upcoming start date for open-ended events) is on or after the run date remain active and are carried forward automatically even if temporarily absent from a scrape, while ended events are excluded. Undated/relative events only appear in the run they were scraped. Every event's `locations` entries are hydrated live from the registry so merged venue redirects (`merged_into`) and updated venue details always align with `venues.json`; carried-forward events also retain their `opening_hours`, merge their `sources` into `sources.json`, and download their stored thumbnails from R2. The companion frontend uses venue IDs for saved venues and follows the redirects published in `venues.json` when duplicate venues are merged.
+Registry-backed events in `events.json` include `id`, `first_seen`, and `last_seen`. Events whose end date (or upcoming start date for open-ended events) is on or after the run date remain active and are carried forward automatically even if temporarily absent from a scrape, while ended events are excluded. Undated/relative events only appear in the run they were scraped. Every event's `locations` entries are hydrated live from the registry so merged venue redirects (`merged_into`) and updated venue details always align with `venues.json`; carried-forward events also retain their `opening_hours`, merge their `sources` into `sources.json`, and download their stored thumbnails from R2. The companion frontend uses venue IDs for saved venues and follows the redirects published in `venues.json` when duplicate venues are merged. Each run first merges duplicate events already in the registry (same title, venue and dates directly; similar ones after a model check). Pairs the model judges different are remembered and not asked about again. Merged event IDs are published in `event-redirects.json`; undo a wrong merge with `node scripts/registry.js unmerge-event <id>`, which also keeps that pair apart from then on.
 
 Inspect and maintain the configured registry with:
 
