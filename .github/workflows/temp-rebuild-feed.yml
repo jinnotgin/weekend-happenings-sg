@@ -1,0 +1,87 @@
+# TEMPORARY, step 2 of 2: regenerate events.json and the other live files from D1, without
+# scraping. Useful after any registry change (hiding, merging, renaming). Delete once done.
+# Dry run by default: reports what would change and attaches the rebuilt JSON to the run.
+# Refuses to publish if over a quarter of live events would vanish or an image is missing.
+name: Temp - rebuild live feed
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Publish to the live site (false = dry run, report only)"
+        type: choice
+        options: ["false", "true"]
+        default: "false"
+      review_images:
+        description: "Also recheck images chosen under the old rules and look for replacements"
+        type: choice
+        options: ["true", "false"]
+        default: "true"
+
+permissions:
+  contents: read
+
+# Shares the pipeline's group so it never overlaps a scheduled run.
+concurrency:
+  group: update-events
+  cancel-in-progress: false
+
+jobs:
+  rebuild-feed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    env:
+      TZ: Asia/Singapore
+      NODE_ENV: production
+      LOG_CONSOLE_LEVEL: info
+      # Skip the browser download: this never scrapes.
+      PUPPETEER_SKIP_DOWNLOAD: "true"
+      GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      # config/secrets.js requires all of these as soon as the model client loads.
+      GOOGLE_WEB_SEARCH_API_KEY: ${{ secrets.GOOGLE_WEB_SEARCH_API_KEY }}
+      GOOGLE_WEB_SEARCH_ENGINE_ID: ${{ secrets.GOOGLE_WEB_SEARCH_ENGINE_ID }}
+      R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+      D1_API_TOKEN: ${{ secrets.D1_API_TOKEN }}
+      D1_ACCOUNT_ID: ${{ secrets.D1_ACCOUNT_ID }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Refuse to run without D1
+        run: |
+          if [ -z "$D1_DATABASE_ID" ] || [ -z "$D1_API_TOKEN" ] || [ -z "$D1_ACCOUNT_ID$R2_ACCOUNT_ID" ]; then
+            echo "D1 secrets are missing; this would only see an empty local database." >&2
+            exit 1
+          fi
+
+      - name: Rebuild feed
+        run: >-
+          node scripts/rebuild-feed.js
+          ${{ inputs.review_images == 'true' && '--review-images' || '' }}
+          ${{ inputs.apply == 'true' && '--apply' || '' }}
+
+      - name: Upload logs and rebuilt JSON
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rebuild-feed-${{ github.run_id }}
+          path: |
+            logs/
+            data/rebuild/*.json
+          retention-days: 7
+          if-no-files-found: ignore

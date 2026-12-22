@@ -12,7 +12,11 @@
 //   node scripts/registry.js merge-event <fromId> <intoId>  retire a duplicate event
 //   node scripts/registry.js unmerge-event <id>      undo a wrong merge; the pair is never merged again
 //   node scripts/registry.js dedupe [--apply]       find duplicate events; --apply merges them
+//   node scripts/registry.js check-events [--apply] find saved events nobody can go to; --apply hides
+//                                                   them from the next feed (run or rebuild)
 import "dotenv/config";
+import { checkCarriedEvents } from "../lib/event-eligibility.js";
+import { loadLiveFeed } from "../lib/registry/live-feed.js";
 import { createExecutorFromEnv } from "../lib/registry/executors.js";
 import { Registry, isEventActiveForPublication } from "../lib/registry/store.js";
 import { consolidateRegistryDuplicates } from "../lib/registry/resolve-events.js";
@@ -130,8 +134,19 @@ async function main() {
 			console.log(`${merged} duplicate event(s) ${apply ? "merged" : "found; run with --apply to merge"}`);
 			break;
 		}
+		case "check-events": {
+			const apply = args.includes("--apply");
+			const { events } = await loadLiveFeed();
+			const result = await checkCarriedEvents(registry, new Set(), { listedIds: new Set(events.map(({ id }) => id)) });
+			for (const { id, title, eligibility } of result.hidden)
+				console.log(`${id} "${title}" [${eligibility.kind}] ${eligibility.reason}`);
+			if (apply) await registry.commit();
+			console.log(`${result.checked} checked, ${result.hidden.length} ${apply ? "hidden from the next feed" : "would be hidden; run with --apply to save"}`);
+			if (result.unanswered) throw new Error(`${result.unanswered} event(s) got no answer; run this again to finish them`);
+			break;
+		}
 		default:
-			console.log("Commands: stats | venues [search] | venue <id> | merge <from> <into> | rename <id> <name> | alias <id> <name> | events [search] | merge-event <from> <into> | unmerge-event <id> | dedupe [--apply]");
+			console.log("Commands: stats | venues [search] | venue <id> | merge <from> <into> | rename <id> <name> | alias <id> <name> | events [search] | merge-event <from> <into> | unmerge-event <id> | dedupe [--apply] | check-events [--apply]");
 	}
 }
 

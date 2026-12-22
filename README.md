@@ -8,6 +8,8 @@ End-to-end pipeline for discovering Singapore events, normalising them with LLMs
 - Build a URL queue by merging fixed sources with Google Custom Search results (optional) and filtering out blacklisted domains.
 - Scrape each URL with Puppeteer (with robust retries and HTTP fallbacks) and persist the raw text snapshots under `data/tmp/`.
 - Extract structured event JSON, deduplicate titles, and consolidate unique events using per-task Gemini/OpenRouter model preferences and prompt templates in `lib/prompts/`. The OpenAI provider is also supported.
+- Leave out items nobody can go to (surveys, notices, places not open yet). A model labels each item and `lib/event-eligibility.js` decides which labels are hidden; events carried over from earlier runs are checked once too. If the check is unavailable, events are kept. Preview it on the live feed, without changing anything, with `node scripts/check-events.js`.
+- After changing the check's prompt or model, run `node scripts/check-events.js --cases` to confirm it still labels the known examples correctly (calls the model).
 - Resolve venues and match events against a persistent registry to assign stable IDs. Exact aliases retain branch and address details; uncertain matches use the registry matching models.
 - Enrich venue locations and generate human-friendly date ranges, reusing stored enrichment where applicable.
 - Rank source and search links, inspect event pages for tickets and social accounts, and generate responsive covers and galleries.

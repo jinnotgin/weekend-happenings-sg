@@ -1,0 +1,152 @@
+[
+	{
+		"title": "The Script “Man In The Arena” Tour",
+		"description": "The Irish band performs live in Singapore.",
+		"datetime": "31 Mar 2027",
+		"expect": [
+			"activity"
+		]
+	},
+	{
+		"title": "Jay Chou Carnival II World Tour",
+		"description": "The Mandopop star's stadium concert.",
+		"datetime": "15 May 2027",
+		"expect": [
+			"activity"
+		]
+	},
+	{
+		"title": "Wicked the Musical",
+		"description": "The Broadway musical returns to Sands Theatre.",
+		"datetime": "1 Apr 2027 – 30 May 2027",
+		"expect": [
+			"activity"
+		]
+	},
+	{
+		"title": "Stand-up comedy: Live in Singapore",
+		"description": "An international comedian's one-night show.",
+		"datetime": "10 Apr 2027",
+		"expect": [
+			"activity"
+		]
+	},
+	{
+		"title": "Tulipmania",
+		"description": "Annual tulip display in the Flower Dome.",
+		"datetime": "23 Apr 2027 – 20 May 2027",
+		"expect": [
+			"temporary_place",
+			"permanent_place",
+			"activity"
+		]
+	},
+	{
+		"title": "Singapore Tennis Open",
+		"description": "WTA tennis tournament.",
+		"datetime": "20 Sep 2027 – 26 Sep 2027",
+		"expect": [
+			"activity"
+		]
+	},
+	{
+		"title": "Santa Appearance at Christmas Train Show",
+		"description": "Meet Santa at the train display.",
+		"datetime": "05 Dec 2027",
+		"expect": [
+			"activity"
+		]
+	},
+	{
+		"title": "Garden Rhapsody",
+		"description": "Free nightly light and sound show at the Supertrees.",
+		"datetime": null,
+		"expect": [
+			"temporary_place",
+			"permanent_place",
+			"activity"
+		]
+	},
+	{
+		"title": "Stick with SAM Design Competition",
+		"description": "Design a sticker inspired by the exhibition and submit your entry.",
+		"datetime": "Until 4 Jan 2027",
+		"expect": [
+			"request"
+		]
+	},
+	{
+		"title": "Our City Photo Contest",
+		"description": "Send in your best photos of Singapore to win prizes.",
+		"datetime": "Until 31 Jan 2027",
+		"expect": [
+			"request"
+		]
+	},
+	{
+		"title": "Youth Short Story Prize",
+		"description": "Writers aged 13 to 18 may submit one story online.",
+		"datetime": "Until 28 Feb 2027",
+		"expect": [
+			"request"
+		]
+	},
+	{
+		"title": "Public Perception Survey",
+		"description": "The Singapore Police Force is conducting a public perception survey.",
+		"datetime": "18 Sep 2026 – 6 Jan 2027",
+		"expect": [
+			"request"
+		]
+	},
+	{
+		"title": "Community Chess Competition",
+		"description": "Play or watch matches at the community club.",
+		"datetime": "9 Jan 2027",
+		"expect": [
+			"activity"
+		]
+	},
+	{
+		"title": "Baking Competition Finals",
+		"description": "Watch finalists bake live and sample the entries.",
+		"datetime": "16 Jan 2027",
+		"expect": [
+			"activity"
+		]
+	},
+	{
+		"title": "The HomePage @ Causeway Point",
+		"description": "A planned 32,000-square-foot community reading and social hub.",
+		"datetime": "Until 2028",
+		"expect": [
+			"not_open_yet"
+		]
+	},
+	{
+		"title": "Xventure Singapore",
+		"description": "New indoor adventure park with VR games, high ropes and slides.",
+		"datetime": null,
+		"expect": [
+			"temporary_place",
+			"permanent_place",
+			"activity"
+		]
+	},
+	{
+		"title": "Closure of Floral Fantasy",
+		"description": "Floral Fantasy will be closed for maintenance.",
+		"datetime": "5 Jan 2027",
+		"expect": [
+			"notice"
+		]
+	},
+	{
+		"title": "Guided Walk at Sungei Buloh",
+		"description": "NParks volunteers lead a free nature walk.",
+		"datetime": "9 Jan 2027",
+		"expect": [
+			"activity"
+		]
+	}
+]

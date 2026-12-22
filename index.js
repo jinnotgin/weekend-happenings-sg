@@ -33,7 +33,7 @@ import { locateVenuesForEvents, locateRegistryVenues } from "#lib/locate-venues.
 import { downloadObject } from "#lib/upload-r2.js";
 import { publishCompiledArtifacts } from "#lib/publish-artifacts.js";
 import { createExecutorFromEnv } from "#lib/registry/executors.js";
-import { Registry } from "#lib/registry/store.js";
+import { Registry, toIsoDate } from "#lib/registry/store.js";
 import { resolveVenuesForEvents } from "#lib/registry/resolve-venues.js";
 import {
 	consolidateRegistryDuplicates,
@@ -41,6 +41,7 @@ import {
 	mergeSameTitleEvents,
 	reusableDateRange,
 } from "#lib/registry/resolve-events.js";
+import { checkCarriedEvents, removeNonEvents } from "#lib/event-eligibility.js";
 import { compilePublicEvents } from "#lib/registry/compile-events.js";
 
 const COMPILED_IMAGE_DIR = getDirectoryPath("compiled");
@@ -440,6 +441,12 @@ export async function main() {
 		getFilePath("tmp", `unique_events_data`, "json")
 	);
 
+	if (uniqueEventsData.length > 0) {
+		// Before venue, date, link and image work, so nothing is spent on what is left out.
+		logger.info("Stage: Checking that each item is something to go to");
+		uniqueEventsData = await removeNonEvents(uniqueEventsData, { sources, today: toIsoDate() });
+	}
+
 	if (uniqueEventsData.length > 0 && registry) {
 		// Stable identities before enrichment, so enrichment can skip work for known
 		// venues (location) and known events (date range, thumbnail).
@@ -593,6 +600,11 @@ export async function main() {
 		});
 	} else {
 		logger.warn("No unique event data available; skipping date range and asset enrichment stages");
+	}
+
+	if (registry) {
+		logger.info("Stage: Checking events carried over from earlier runs");
+		await checkCarriedEvents(registry, new Set([...eventMatches.values()].map((record) => record.id)));
 	}
 
 	const {

@@ -4,11 +4,13 @@ For each item, return a daterange array containing [startDateTime, endDateTime].
 
 For items that are null, return null for both startDateTime and endDateTime (e.g [null, null]). 
 
-For items that contains no exact dates, return null for both startDateTime and endDateTime (e.g [null, null]). 
+For items that contains no exact dates and do not start with From or Until, return null for both startDateTime and endDateTime (e.g [null, null]).
 
 For items that are a single date, return the same date for both startDateTime and endDateTime,
 
 For items that is a range with no start date (e.g Until xxxx), assume they have been available since 01 Jan 1970.
+
+For items that is a range with no end date (e.g From xxxx), return the start date and null for endDateTime (e.g ["01 Dec 2023", null]). If only a month or year is given (e.g From 2028), use its first day (e.g ["01 Jan 2028", null]).
 
 Respond with a single JSON object, with a key of "dateRanges" whose value is an array of two-item arrays describing the ranges. The response must satisfy the `DateRanges` schema: keep the `dateRanges` array present even when every entry is `[null, null]`.
 

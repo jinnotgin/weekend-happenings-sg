@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS events (
 	locations_json TEXT,
 	sources_json TEXT,
 	enrichment_json TEXT,
+	-- Latest "can a visitor go to this?" verdict (lib/event-eligibility.js).
+	eligibility_json TEXT,
 	link TEXT,
 	thumbnail TEXT,
 	thumbnail_key TEXT,

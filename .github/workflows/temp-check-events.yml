@@ -1,0 +1,78 @@
+# TEMPORARY, step 1 of 2: label the events already saved in D1 and hide the ones nobody can
+# go to (surveys, notices, places not open yet). Delete once done: scheduled runs do this too.
+# Changes the registry only. The site changes at step 2 (Temp - rebuild live feed) or at the
+# next scheduled run. Dry run by default: lists what it would hide and saves no labels (the
+# first run does add the new, empty eligibility_json column).
+name: Temp - hide non-events
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Save the result (false = dry run, report only)"
+        type: choice
+        options: ["false", "true"]
+        default: "false"
+
+permissions:
+  contents: read
+
+# Shares the pipeline's group so it never overlaps a scheduled run.
+concurrency:
+  group: update-events
+  cancel-in-progress: false
+
+jobs:
+  check-events:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      TZ: Asia/Singapore
+      NODE_ENV: production
+      LOG_CONSOLE_LEVEL: info
+      # Skip the browser download: this never scrapes.
+      PUPPETEER_SKIP_DOWNLOAD: "true"
+      GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      # config/secrets.js requires all of these as soon as the model client loads.
+      GOOGLE_WEB_SEARCH_API_KEY: ${{ secrets.GOOGLE_WEB_SEARCH_API_KEY }}
+      GOOGLE_WEB_SEARCH_ENGINE_ID: ${{ secrets.GOOGLE_WEB_SEARCH_ENGINE_ID }}
+      R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+      D1_API_TOKEN: ${{ secrets.D1_API_TOKEN }}
+      D1_ACCOUNT_ID: ${{ secrets.D1_ACCOUNT_ID }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Refuse to run without D1
+        run: |
+          if [ -z "$D1_DATABASE_ID" ] || [ -z "$D1_API_TOKEN" ] || [ -z "$D1_ACCOUNT_ID$R2_ACCOUNT_ID" ]; then
+            echo "D1 secrets are missing; this would only see an empty local database." >&2
+            exit 1
+          fi
+
+      - name: Check saved events
+        run: node scripts/registry.js check-events ${{ inputs.apply == 'true' && '--apply' || '' }}
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: check-events-${{ github.run_id }}
+          path: logs/
+          retention-days: 7
+          if-no-files-found: ignore
